@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Texas Tech Word Search Challenge</title>
+    <style>
+        :root {
+            --tt-red: #CC0000;
+            --tt-black: #000000;
+            --tt-gray: #f0f0f0;
+        }
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: var(--tt-gray);
+            color: var(--tt-black);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            color: var(--tt-red);
+            text-transform: uppercase;
+            text-align: center;
+            border-bottom: 4px solid var(--tt-black);
+            padding-bottom: 10px;
+        }
+        #game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            max-width: 600px;
+            width: 100%;
+        }
+        #word-grid {
+            display: grid;
+            grid-template-columns: repeat(10, 1fr);
+            gap: 2px;
+            background-color: var(--tt-black);
+            border: 4px solid var(--tt-red);
+            padding: 5px;
+            margin-bottom: 20px;
+            user-select: none;
+            touch-action: none;
+        }
+        .cell {
+            width: 30px;
+            height: 30px;
+            background-color: white;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            cursor: pointer;
+            font-size: 18px;
+        }
+        .cell.selected {
+            background-color: #ffcccc;
+        }
+        .cell.found {
+            background-color: var(--tt-red);
+            color: white;
+        }
+        #word-list {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 15px;
+        }
+        .word-item {
+            font-size: 18px;
+            padding: 5px 10px;
+            border: 1px solid #ccc;
+            background: white;
+        }
+        .word-item.found {
+            text-decoration: line-through;
+            color: var(--tt-red);
+            border-color: var(--tt-red);
+            background: #ffe6e6;
+        }
+
+        /* AWARD POPUP STYLES */
+        #award-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0,0,0,0.8);
+            justify-content: center;
+            align-items: center;
+            z-index: 1000;
+        }
+        .modal-content {
+            background-color: white;
+            padding: 30px;
+            border-radius: 10px;
+            text-align: center;
+            border: 5px solid var(--tt-red);
+            max-width: 80%;
+        }
+        .venmo-btn {
+            background-color: #008CFF;
+            color: white;
+            padding: 15px 25px;
+            text-decoration: none;
+            font-size: 20px;
+            border-radius: 50px;
+            display: inline-block;
+            margin-top: 20px;
+            font-weight: bold;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+        }
+        .venmo-btn:hover {
+            background-color: #0074d4;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Wreck 'Em Tech<br>Search</h1>
+    
+    <div id="game-container">
+        <div id="word-grid"></div>
+        <div id="word-list"></div>
+    </div>
+
+    <div id="award-modal">
+        <div class="modal-content">
+            <h2 style="color: var(--tt-red)">GUNS UP! 👆</h2>
+            <p>You found all the words!</p>
+            <p>Here is your prize:</p>
+            
+            <!-- UPDATED VENMO LINK -->
+            <a href="venmo://paycharge?txn=pay&recipients=Blake-C1995&amount=20&note=Winner"
+               class="venmo-btn"
+               target="_blank">
+               Claim $20 on Venmo
+            </a>
+            
+            <p style="font-size: 12px; margin-top: 15px; color: #666;">(Link opens Venmo app)</p>
+        </div>
+    </div>
+
+<script>
+    const gridSize = 10;
+    const words = ["RAIDER", "RED", "BLACK", "TEXAS", "TECH", "GUNSUP", "LUBBOCK", "MASKED"];
+    
+    const gridEl = document.getElementById('word-grid');
+    const listEl = document.getElementById('word-list');
+    let grid = [];
+    let foundWords = new Set();
+    let selection = [];
+
+    function initGame() {
+        for(let r=0; r<gridSize; r++) {
+            grid[r] = [];
+            for(let c=0; c<gridSize; c++) {
+                grid[r][c] = { letter: '', el: null, r, c };
+            }
+        }
+        
+        words.forEach(placeWord);
+        
+        const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        for(let r=0; r<gridSize; r++) {
+            for(let c=0; c<gridSize; c++) {
+                if(grid[r][c].letter === '') {
+                    grid[r][c].letter = letters[Math.floor(Math.random() * letters.length)];
+                }
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.textContent = grid[r][c].letter;
+                cell.dataset.r = r;
+                cell.dataset.c = c;
+                
+                cell.addEventListener('mousedown', startSelect);
+                cell.addEventListener('mouseover', dragSelect);
+                cell.addEventListener('mouseup', endSelect);
+                
+                cell.addEventListener('touchstart', (e) => {
+                    e.preventDefault();
+                    startSelect(e); 
+                }, {passive: false});
+                
+                grid[r][c].el = cell;
+                gridEl.appendChild(cell);
+            }
+        }
+
+        words.forEach(word => {
+            const div = document.createElement('div');
+            div.className = 'word-item';
+            div.textContent = word;
+            div.id = 'word-' + word;
+            listEl.appendChild(div);
+        });
+    }
+
+    function placeWord(word) {
+        let placed = false;
+        while(!placed) {
+            const dir = Math.floor(Math.random() * 2);
+            const r = Math.floor(Math.random() * gridSize);
+            const c = Math.floor(Math.random() * gridSize);
+            
+            if(canPlace(word, r, c, dir)) {
+                for(let i=0; i<word.length; i++) {
+                    if(dir===0) grid[r][c+i].letter = word[i];
+                    else grid[r+i][c].letter = word[i];
+                }
+                placed = true;
+            }
+        }
+    }
+
+    function canPlace(word, r, c, dir) {
+        if(dir === 0 && c + word.length > gridSize) return false;
+        if(dir === 1 && r + word.length > gridSize) return false;
+        
+        for(let i=0; i<word.length; i++) {
+            const cell = dir===0 ? grid[r][c+i] : grid[r+i][c];
+            if(cell.letter !== '' && cell.letter !== word[i]) return false;
+        }
+        return true;
+    }
+
+    let isSelecting = false;
+    let startCell = null;
+
+    function startSelect(e) {
+        isSelecting = true;
+        const target = getTarget(e);
+        if(!target) return;
+        startCell = {r: parseInt(target.dataset.r), c: parseInt(target.dataset.c)};
+        clearSelection();
+        highlight(target);
+    }
+
+    function dragSelect(e) {
+        if(!isSelecting) return;
+        const target = getTarget(e);
+        if(target) highlightRange(startCell, {r: parseInt(target.dataset.r), c: parseInt(target.dataset.c)});
+    }
+
+    function endSelect(e) {
+        if(!isSelecting) return;
+        isSelecting = false;
+        checkWord();
+        clearSelection();
+    }
+    
+    function getTarget(e) {
+        if(e.touches) {
+            const touch = e.touches[0];
+            return document.elementFromPoint(touch.clientX, touch.clientY);
+        }
+        return e.target;
+    }
+
+    function highlightRange(start, end) {
+        clearSelection();
+
+        if(start.r === end.r) {
+            const min = Math.min(start.c, end.c);
+            const max = Math.max(start.c, end.c);
+            for(let i=min; i<=max; i++) highlight(grid[start.r][i].el);
+        } else if (start.c === end.c) {
+            const min = Math.min(start.r, end.r);
+            const max = Math.max(start.r, end.r);
+            for(let i=min; i<=max; i++) highlight(grid[i][start.c].el);
+        }
+    }
+
+    function highlight(el) {
+        if(el && el.classList.contains('cell')) {
+            el.classList.add('selected');
+            selection.push(el);
+        }
+    }
+
+    function clearSelection() {
+        selection.forEach(el => el.classList.remove('selected'));
+        selection = [];
+    }
+
+    function checkWord() {
+        const selectedWord = selection.map(el => el.textContent).join('');
+        const reversedWord = selectedWord.split('').reverse().join('');
+        
+        const match = words.find(w => w === selectedWord || w === reversedWord);
+        
+        if(match && !foundWords.has(match)) {
+            foundWords.add(match);
+            selection.forEach(el => {
+                el.classList.remove('selected');
+                el.classList.add('found');
+            });
+            document.getElementById('word-' + match).classList.add('found');
+            
+            if(foundWords.size === words.length) {
+                setTimeout(() => {
+                    document.getElementById('award-modal').style.display = 'flex';
+                }, 500);
+            }
+        }
+    }
+
+    document.addEventListener('touchmove', dragSelect, {passive: false});
+    document.addEventListener('touchend', endSelect);
+
+    initGame();
+</script>
+
+</body>
+</html>
